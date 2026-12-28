@@ -89,14 +89,18 @@ export async function entregar(opcoes) {
         if (r.status !== 503 || pausa) ritmo.reduzir(pausa);
         fila.push(m);
       } else if (r.status === 401 || r.status === 421) falharTudo(`envio recusado (${r.status})`);
-      else duvidas.set(m.id, { desde: performance.now(), apos: performance.now() });
+      else {
+        // A API recusou: pode reenviar após a consulta. Se a resposta se perdeu no caminho, espera.
+        const recusada = r.status === 500 || r.texto.includes('error code');
+        duvidas.set(m.id, { desde: performance.now(), apos: recusada ? performance.now() : envio.inicio + ESPERA_SEGURA });
+      }
     } catch (e) {
       soltar();
       if (e.code !== 'CANCELADA') { contar(erros, e.code ?? e.message); anotarTempo(e.code); }
       if (e.code === 'TEMPO_ESGOTADO') ritmo.anotarResposta(true, envio.inicio);
       if (!entregues.has(m.id) && e.code !== 'CANCELADA') {
         if (e.naoProcessada) fila.push(m);
-        else duvidas.set(m.id, { desde: performance.now(), apos: performance.now() + 100 });
+        else duvidas.set(m.id, { desde: performance.now(), apos: envio.inicio + ESPERA_SEGURA });
       }
     }
     bombear();
