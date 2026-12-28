@@ -19,6 +19,7 @@ O projeto fica em `~/entrega-10k`. O Nginx usa `vm/nginx.conf`, na porta local 8
 |---|---|---|
 | Iniciar | 2 | `./vm/projeto.sh iniciar-vm2` |
 | Iniciar | 1 | `./vm/projeto.sh iniciar-vm1` |
+| Atualizar o código (depois, iniciar de novo) | 1 e 2 | `git pull` |
 | Ver o estado | 1 e 2 | `./vm/projeto.sh estado` |
 | Parar | 1 e 2 | `./vm/projeto.sh parar` |
 | Ligar o servidor falso | 2 | `./vm/projeto.sh falso --latencia 20 --variacao 10` |
