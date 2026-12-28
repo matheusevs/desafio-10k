@@ -2,7 +2,7 @@
 //  - 502, 504 e tempo esgotado frequentes: sinal de sobrecarga, diminui o ritmo.
 //  - 429/503 ou conexão recusada: não foi processada, volta para a fila.
 //  - tempo esgotado, queda ou outros erros: fica "em dúvida" até /desafios/pendentes responder.
-//  - resposta muito mais lenta que o normal: é largada para liberar a vaga e também fica em dúvida.
+//  - resposta muito mais lenta que o normal: se a vaga fizer falta, é largada e também fica em dúvida.
 import { Conexoes } from './conexoes.js';
 import { LeitorDeMensagens } from './leitor.js';
 import { arred, contar, percentis } from './medicoes.js';
@@ -16,7 +16,7 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function entregar(opcoes) {
   const {
     base, nome, ip, ca, conexoes = 8, inicial = 20, minimo = 4,
-    tempoLimite = 10_000, prazoTotal = 600_000, log = console.log,
+    tempoLimite = 13_000, prazoTotal = 600_000, log = console.log,
   } = opcoes;
 
   // Sobra sempre uma folga nas conexões para as consultas de conferência.
@@ -35,6 +35,7 @@ export async function entregar(opcoes) {
   let token = null, listaCompleta = false, total = null, erroFatal = null;
   let envios = 0, reenvios = 0, consultas = 0, consultando = false, ultimaConsulta = 0;
   const ritmo = new Ritmo({ inicial, minimo, maximo });
+  let silencioMaximo = 3000;            // sem nenhuma resposta por esse tempo, a API parou (também ajustado)
   let corteLenta = 3000;                // acima disso, a resposta é largada (ajustado durante a execução)
   let largadas = 0, ultimaResposta = 0;
   let ultimoEnvio = 0, semRespostaDesde = 0; // para perceber quando a API parou
@@ -182,8 +183,10 @@ export async function entregar(opcoes) {
   // Larga as respostas muito lentas e percebe quando a API parou de responder.
   function vigiar() {
     const agora = performance.now();
-    if (enviando.size && ultimaResposta && ultimaResposta < semRespostaDesde && agora - semRespostaDesde > 1500) ritmo.parar();
-    for (const [id, e] of [...enviando]) {
+    // Com vaga sobrando, é melhor esperar a resposta do que cancelar o envio.
+    const semVaga = fila.length > 0 && (ritmo.sondando || enviando.size >= ritmo.limite || contarAbertas() >= teto);
+    if (semVaga && ultimaResposta && ultimaResposta < semRespostaDesde && agora - semRespostaDesde > silencioMaximo) ritmo.parar();
+    for (const [id, e] of semVaga ? [...enviando] : []) {
       if (agora - e.inicio < corteLenta) continue;
       enviando.delete(id);
       largadas++;
@@ -200,7 +203,9 @@ export async function entregar(opcoes) {
     // Sem novas recusas, o teto sobe cada vez mais rápido; a cada recusa, mais devagar.
     if (!ritmo.sondando) { teto *= 1 + passoTeto; passoTeto = Math.min(0.05, passoTeto * 1.1); }
     const p = percentis(latenciasOk.slice(-1000));
-    if (p) corteLenta = Math.min(tempoLimite, Math.max(400, 10 * p.p50));
+    if (!p) return;
+    corteLenta = Math.min(tempoLimite, Math.max(400, 10 * p.p50));
+    silencioMaximo = Math.min(tempoLimite, Math.max(1500, 4 * p.p50));
   }, 250);
   const prazo = setTimeout(() => falharTudo('prazo total esgotado'), prazoTotal);
 

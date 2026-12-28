@@ -14,6 +14,7 @@ function rede(nome) {
   const d = destinos[nome];
   if (d.pronta) return d.pronta;
   const r = new Conexoes(d.url, { quantidade: Number(CONEXOES) });
+  r.aoEncerrar = (dados) => console.log('conexão encerrada pela API', nome, new Date().toISOString(), JSON.stringify(dados));
   d.pronta = r.abrir().then(() => r);
   d.pronta.catch(() => { r.fechar(); d.pronta = null; });
   return d.pronta;
@@ -59,7 +60,7 @@ const servidor = http.createServer(async (req, res) => {
     const { promessa, cancelar } = conexoes.pedir(req.method, req.url, {
       cabecalhos: req.headers.authorization ? { authorization: req.headers.authorization } : {},
       corpo: req.method === 'POST' ? corpo : undefined,
-      tempoLimite: criando ? 58_000 : 9_000,
+      tempoLimite: criando ? 58_000 : 12_000,
       // A lista de mensagens segue adiante conforme chega.
       aoReceber: criando ? (parte, status) => {
         if (!res.headersSent) res.writeHead(status, { 'content-type': 'application/json' });

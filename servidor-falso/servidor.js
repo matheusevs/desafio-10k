@@ -11,6 +11,7 @@ export function criarServidorFalso(op = {}) {
     // há um teto de requisições abertas e a API pode parar por um tempo.
     lentas = 0, lentaMin = 1000, lentaMax = 8000, gravaAntes = 1, cancelaAborta = 0,
     seguraLargadas = 0, // 1: a mensagem lenta ocupa a API mesmo depois de largada (pior caso)
+    fecharCancelados = 0, // fecha a conexão depois de N envios cancelados, como a oficial parece fazer
     maxAbertas = Infinity, apagaoEm = 0, apagaoMs = 0, gerarTexto = () => randomBytes(12).toString('hex'), key, cert,
   } = op;
   const desafios = new Map();
@@ -93,6 +94,7 @@ export function criarServidorFalso(op = {}) {
   function rotear(st, h) {
     const rota = `${h[':method']} ${h[':path']}`;
     st.on('error', () => {});
+    if (st.session?.encerrando) return;
     let corpo = '';
     st.setEncoding('utf8');
     st.on('data', (x) => { corpo += x; });
@@ -125,7 +127,17 @@ export function criarServidorFalso(op = {}) {
     sessoes.add(s);
     s.on('close', () => sessoes.delete(s));
     s.on('error', () => {});
-    let n = 0;
+    let n = 0, cancelados = 0, ultimo = 0;
+    s.on('stream', (st) => {
+      if (s.encerrando) return;
+      ultimo = st.id;
+      st.on('close', () => {
+        if (!fecharCancelados || st.rstCode !== http2.constants.NGHTTP2_CANCEL || ++cancelados !== fecharCancelados) return;
+        s.encerrando = true; // o que chegar depois de `ultimo` não é processado, como manda o HTTP/2
+        s.goaway(http2.constants.NGHTTP2_ENHANCE_YOUR_CALM, ultimo);
+        setTimeout(() => s.destroy(), 20);
+      });
+    });
     // Fecha a conexão depois de N requisições, como proxies costumam fazer.
     s.on('stream', () => { if (fecharApos && ++n === fecharApos) s.close(); });
   });

@@ -8,7 +8,7 @@ const { values: v } = parseArgs({ options: {
   url: { type: 'string' }, via: { type: 'string' }, oficial: { type: 'boolean', default: false },
   nome: { type: 'string' }, ip: { type: 'string' }, ca: { type: 'string' },
   conexoes: { type: 'string', default: '8' }, inicial: { type: 'string', default: '20' },
-  maximo: { type: 'string', default: '760' }, 'tempo-limite': { type: 'string', default: '10000' },
+  maximo: { type: 'string', default: '760' }, 'tempo-limite': { type: 'string', default: '13000' },
 } });
 
 function sair(msg) { console.error(msg); process.exit(2); }

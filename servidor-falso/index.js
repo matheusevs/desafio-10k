@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { criarServidorFalso } from './servidor.js';
 
 const campos = ['total', 'latencia', 'variacao', 'capacidade', 'erro500', 'erro503', 'perdidas', 'erroDepois', 'limiteRps', 'fecharApos', 'sobrecarga', 'quedaMs',
-  'lentas', 'lentaMin', 'lentaMax', 'gravaAntes', 'cancelaAborta', 'seguraLargadas', 'maxAbertas', 'apagaoEm', 'apagaoMs'];
+  'lentas', 'lentaMin', 'lentaMax', 'gravaAntes', 'cancelaAborta', 'fecharCancelados', 'seguraLargadas', 'maxAbertas', 'apagaoEm', 'apagaoMs'];
 const { values: v } = parseArgs({ options: {
   porta: { type: 'string', default: '4000' }, host: { type: 'string', default: '127.0.0.1' },
   key: { type: 'string' }, cert: { type: 'string' },

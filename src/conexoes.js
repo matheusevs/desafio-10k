@@ -20,6 +20,7 @@ export class Conexoes {
     this.falhasSeguidas = 0;
     this.encerrado = false;
     this.aoLiberar = () => {};
+    this.aoEncerrar = () => {};
   }
 
   async abrir() {
@@ -37,7 +38,7 @@ export class Conexoes {
         ca: this.ca,
         settings: { initialWindowSize: JANELA, enablePush: false },
       });
-      const conexao = { sessao, ativas: 0, pronta: false };
+      const conexao = { sessao, ativas: 0, canceladas: 0, ultimo: Infinity, pronta: false };
       const limite = setTimeout(() => sessao.destroy(new Error('tempo esgotado ao conectar')), 10_000);
       sessao.once('remoteSettings', () => {
         clearTimeout(limite);
@@ -56,7 +57,12 @@ export class Conexoes {
         this.lista.splice(i, 1);
         this.#reabrir();
       };
-      sessao.on('goaway', sair);
+      sessao.on('goaway', (codigo, ultimo) => {
+        // O servidor informa o último envio que recebeu; os seguintes não foram processados.
+        conexao.ultimo = ultimo;
+        if (codigo) this.aoEncerrar({ codigo, ultimo, ativas: conexao.ativas, canceladas: conexao.canceladas });
+        sair();
+      });
       sessao.on('close', () => {
         clearTimeout(limite);
         if (conexao.pronta) sair();
@@ -91,11 +97,13 @@ export class Conexoes {
   pedir(metodo, caminho, { cabecalhos = {}, corpo, tempoLimite = 10_000, aoReceber } = {}) {
     let cancelar = () => {};
     const promessa = new Promise((ok, erro) => {
+      let conexao, req;
       const falhar = (e) => {
-        e.naoProcessada = NAO_PROCESSADA.has(e.code) || /REFUSED_STREAM/.test(e.message);
-        erro(e);
+        // O Node usa o mesmo erro para todos os envios da conexão; aqui cada um recebe o seu.
+        const naoProcessada = req?.id > conexao?.ultimo || NAO_PROCESSADA.has(e.code) || /REFUSED_STREAM/.test(e.message);
+        erro(Object.assign(new Error(e.message), { code: e.code, naoProcessada }));
       };
-      const conexao = this.#menosOcupada();
+      conexao = this.#menosOcupada();
       if (!conexao) return falhar(Object.assign(new Error('sem conexão livre'), { code: 'ERR_HTTP2_OUT_OF_STREAMS' }));
       const inicio = performance.now();
       const envio = { ':method': metodo, ':path': caminho, accept: 'application/json', ...this.fixos, ...cabecalhos };
@@ -103,13 +111,13 @@ export class Conexoes {
         envio['content-type'] = 'application/json';
         envio['content-length'] = Buffer.byteLength(corpo);
       }
-      let req;
       try { req = conexao.sessao.request(envio, { endStream: corpo === undefined }); } catch (e) { return falhar(e); }
       conexao.ativas++;
       let resposta = {}, texto = '', terminou = false, motivo;
       const relogio = setTimeout(() => cancelar('tempo esgotado'), tempoLimite);
       cancelar = (m = 'cancelada') => {
         motivo ??= Object.assign(new Error(m), { code: m === 'tempo esgotado' ? 'TEMPO_ESGOTADO' : 'CANCELADA' });
+        if (!req.closed) conexao.canceladas++;
         req.close(NGHTTP2_CANCEL);
       };
       req.setEncoding('utf8');
