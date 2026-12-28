@@ -18,7 +18,7 @@ Usamos duas VMs para dividir o trabalho. Se a VM 2 cair, a VM 1 continua sozinha
 
 Colocamos o Nginx como balanceador. Ele manda cada mensagem para a VM com menos envios em andamento. Se não conseguir se conectar a uma VM em 1 segundo, tenta a outra. Quando uma VM falha, ela fica 10 segundos sem receber mensagens.
 
-Usamos o PM2 com dois processos de envio em cada VM, quatro no total. Cada processo do Node usa praticamente uma CPU, então com dois aproveitamos melhor a máquina e ainda sobra CPU para o Nginx e o programa principal. Se um processo cair, o PM2 liga de novo.
+Usamos o PM2 com dois processos de envio em cada VM, quatro no total. Cada processo do Node usa praticamente uma CPU, então com dois aproveitamos melhor a máquina e ainda sobra CPU para o Nginx e o programa principal. Se um processo cair, o PM2 liga de novo. O Nginx e o PM2 também ligam sozinhos quando a VM reinicia.
 
 O código foi feito pensando nessa estrutura. Por isso ele tem duas partes: o programa principal, que controla tudo e roda só na VM 1, e o processo de envio, que é igual nas duas VMs. Assim, dá para ter mais processos sem duas partes enviarem a mesma mensagem por conta própria.
 
