@@ -11,7 +11,7 @@ Recebe 10.000 mensagens da API do desafio e devolve todas no menor tempo possív
 | VM 1 | 192.168.0.99 | Programa principal, Nginx e 2 repassadores |
 | VM 2 | 192.168.0.170 | 2 repassadores |
 
-O projeto fica em `~/entrega-10k`. O Nginx usa `vm/nginx.conf`, na porta local 8080. Os repassadores usam a porta 3000 e só aceitam as duas VMs.
+O projeto fica em `~/entrega-10k`. A configuração do Nginx é `vm/nginx.conf`, instalada em `/etc/nginx/sites-available/entrega-10k`, na porta local 8080. Os repassadores usam a porta 3000 e só aceitam as duas VMs.
 
 ## Tratamento de falhas
 
