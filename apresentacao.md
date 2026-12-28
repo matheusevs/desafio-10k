@@ -29,3 +29,43 @@ Deixamos o ritmo automático. O programa começa com 20 envios ao mesmo tempo e 
 Quando uma resposta se perde, o programa consulta as mensagens pendentes antes de reenviar. Fazemos isso para evitar mensagens duplicadas.
 
 Na segurança, o Nginx só atende dentro da própria VM 1, e os processos de envio só aceitam pedidos das duas VMs.
+
+## 28/12/2026 às 17:00
+
+Primeira execução oficial pelas duas VMs.
+
+### Qual arquitetura você desenvolveu?
+
+A mesma do registro anterior: o programa principal e o Nginx na VM 1, e dois processos de envio em cada VM. A VM 1 fez cerca de 56% dos envios e a VM 2, cerca de 44%.
+
+### Quais decisões técnicas tomou e por quê?
+
+As mesmas do registro anterior. A que mais ajudou foi consultar as mensagens pendentes antes de reenviar: mesmo com muitos erros, terminamos sem nenhuma mensagem duplicada.
+
+### Que problemas encontrou durante a execução?
+
+A API respondeu "Falha simulada" 1.737 vezes, cerca de 15% dos envios que ela processou. Isso faz parte do desafio.
+
+Sempre que chegávamos perto de 250 envios ao mesmo tempo, a API começava a responder com erro 502.
+
+A API também ficou sem responder em dois momentos. O primeiro durou cerca de 28 segundos e o segundo, cerca de 9 segundos. Juntos, eles tomaram perto de um terço do tempo total. É provável que o nosso volume de envios tenha contribuído para isso, mas não temos como confirmar.
+
+### Como resolveu esses problemas?
+
+As mensagens que falharam foram reenviadas depois da consulta dos pendentes. Foram 2.247 reenvios.
+
+Quando os erros aumentavam, o programa diminuía o ritmo, testava com um envio por vez e voltava a acelerar. Isso funcionou para concluir a entrega, mas ele voltava a passar do limite da API várias vezes. Esse ponto ainda precisa melhorar.
+
+### Qual foi o tempo total de execução?
+
+121,715 segundos, medidos pela API. Foram entregues 10.000 de 10.000 mensagens, sem duplicadas e sem inválidas.
+
+### Quantas mensagens por segundo sua aplicação entregou?
+
+82,16 mensagens por segundo, em média.
+
+### Como sua solução se comportaria com 10 milhões de mensagens?
+
+No mesmo ritmo, levaria cerca de 34 horas. É só um cálculo, não um teste.
+
+A versão atual não está preparada para esse volume. Seria preciso receber as mensagens em lotes, porque a lista inteira ocuparia memória demais, e gravar o progresso em disco, para continuar de onde parou em caso de queda. Colocar mais máquinas não resolveria sozinho, porque nesta execução o limite foi a API.
