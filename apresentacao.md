@@ -115,3 +115,51 @@ O ritmo cauteloso demais e as 12 duplicadas ainda precisam de ajuste.
 No mesmo ritmo, levaria cerca de 21 horas. É só um cálculo, não um teste.
 
 Continuam valendo as mudanças do registro anterior: receber as mensagens em lotes e gravar o progresso em disco. A consulta dos pendentes também teria que ser em partes, porque hoje a API devolve a lista inteira de uma vez.
+
+## 28/12/2026 às 17:44
+
+Terceira execução oficial pelas duas VMs, depois de corrigir o controle de ritmo e uma trava encontrada nos testes internos.
+
+### Qual arquitetura você desenvolveu?
+
+A mesma dos registros anteriores: o programa principal e o Nginx na VM 1, e dois processos de envio em cada VM. Cada VM fez cerca de metade dos envios.
+
+### Quais decisões técnicas tomou e por quê?
+
+A infra não mudou. As mudanças foram na forma de enviar.
+
+O programa agora acelera enquanto a API responde rápido e segura quando ela começa a ficar lenta. Antes, as respostas lentas confundiam essa conta e ele desistia de acelerar cedo demais.
+
+A espera antes de reenviar uma mensagem sem resposta passou de 9 para 12 segundos, para evitar duplicadas.
+
+Se a API recusar envios por excesso, o programa passa a contar também as mensagens lentas que ficaram para trás. Nesta execução isso não foi necessário.
+
+### Que problemas encontrou durante a execução?
+
+A API respondeu "Falha simulada" 1.789 vezes, e 3.327 respostas demoraram mais do que o normal.
+
+Em 191 envios, a resposta não chegou, e não dava para saber na hora se a mensagem tinha sido entregue.
+
+A fila ficou vazia em 14 segundos. Os outros 18 segundos foram para confirmar as mensagens sem resposta e reenviar as que faltavam.
+
+Antes desta execução, os testes internos mostraram que o programa podia travar se a API parasse quando a fila já estivesse vazia.
+
+### Como resolveu esses problemas?
+
+As falhas foram reenviadas depois da consulta dos pendentes. As mensagens sem resposta só foram reenviadas depois da espera de 12 segundos, e só se continuassem pendentes. Por isso não houve nenhuma duplicada.
+
+A trava foi corrigida antes da execução: com a fila vazia, o programa consulta os pendentes e segue sozinho.
+
+### Qual foi o tempo total de execução?
+
+32,215 segundos, medidos pela API. Foram entregues 10.000 de 10.000 mensagens, sem duplicadas e sem inválidas. Foi 58% mais rápido que a execução das 17:11.
+
+### Quantas mensagens por segundo sua aplicação entregou?
+
+310,41 mensagens por segundo, em média.
+
+### Como sua solução se comportaria com 10 milhões de mensagens?
+
+No mesmo ritmo, levaria cerca de 9 horas. É só um cálculo, não um teste.
+
+Continuam valendo as mudanças dos registros anteriores: receber as mensagens em lotes, gravar o progresso em disco e consultar os pendentes em partes.
