@@ -9,7 +9,7 @@ import { arred, contar, percentis } from './medicoes.js';
 import { lerPendentes } from './pendentes.js';
 import { Ritmo } from './ritmo.js';
 
-const ESPERA_SEGURA = 9000; // maior demora vista na API oficial foi de 8,2 s
+const ESPERA_SEGURA = 12_000; // a API oficial às vezes leva mais de 9 s para registrar a mensagem
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -29,16 +29,14 @@ export async function entregar(opcoes) {
   const fila = [];
   const enviando = new Map();    // id -> { inicio, cancelar }
   const entregues = new Set();
-  const duvidas = new Map();     // id -> { desde, apos, largada }; só reenvia se seguir pendente depois de `apos`
+  const duvidas = new Map();     // id -> { desde, apos }; só reenvia se seguir pendente depois de `apos`
   const latencias = [], latenciasOk = [], linhaDoTempo = [];
   const status = {}, erros = {}, amostras = {}, enviosPorVm = {};
   let token = null, listaCompleta = false, total = null, erroFatal = null;
   let envios = 0, reenvios = 0, consultas = 0, consultando = false, ultimaConsulta = 0;
   const ritmo = new Ritmo({ inicial, minimo, maximo });
   let corteLenta = 3000;                // acima disso, a resposta é largada (ajustado durante a execução)
-  let esperaReenvio = ESPERA_SEGURA;    // quanto esperar antes de reenviar uma mensagem largada
   let largadas = 0, ultimaResposta = 0;
-  const provas = { gravadas: 0, pendentes: 0 };
   let primeiroEnvio = null, ultimaEntrega = null, filaVazia = null, concluir;
   const concluido = new Promise((r) => { concluir = r; });
 
@@ -62,7 +60,6 @@ export async function entregar(opcoes) {
 
   async function enviar(m) {
     primeiroEnvio ??= performance.now();
-    ritmo.iniciar();
     envios++;
     if (m.tentativas++ > 0) reenvios++;
     if (m.tentativas > 50) return falharTudo(`mensagem ${m.id} falhou 50 vezes`);
@@ -81,8 +78,10 @@ export async function entregar(opcoes) {
       latencias.push(r.ms);
       amostras[r.status] ??= r.texto.slice(0, 300);
       anotarTempo(r.status);
-      ritmo.anotarResposta([502, 503, 504].includes(r.status), envio.inicio);
-      if (r.status >= 200 && r.status < 300) { latenciasOk.push(r.ms); marcarEntregue(m.id); ritmo.anotarEntrega(); }
+      // Conexão encerrada no meio do caminho não é sobrecarga da API.
+      const conexaoCaiu = r.status === 504 && r.texto.includes('falha ao repassar');
+      if (!conexaoCaiu) ritmo.anotarResposta([502, 503, 504].includes(r.status), envio.inicio);
+      if (r.status >= 200 && r.status < 300) { latenciasOk.push(r.ms); marcarEntregue(m.id); ritmo.anotarEntrega(r.ms); }
       else if (entregues.has(m.id)) { /* já confirmada por outra via */ }
       else if (r.status === 429 || r.status === 503 || r.status === 403) {
         // Um 503 isolado não justifica frear; vários seguidos, sim.
@@ -132,18 +131,6 @@ export async function entregar(opcoes) {
     return { ids: lerPendentes(r.texto), inicio };
   }
 
-  // Descobre, pelas primeiras mensagens largadas, quando é seguro reenviar.
-  function aprender(duvida, pendente, consulta) {
-    const idade = consulta - duvida.desde;
-    if (!duvida.largada || duvida.contada || esperaReenvio !== ESPERA_SEGURA || idade < 300) return;
-    if (idade < 2000) {
-      duvida.contada = true;
-      provas[pendente ? 'pendentes' : 'gravadas']++;
-      // A API grava na hora e só atrasa a resposta: o que segue pendente se perdeu mesmo.
-      if (provas.gravadas >= 20 && provas.gravadas > provas.pendentes * 4) esperaReenvio = 1000;
-    }
-  }
-
   // Resolve as dúvidas: só volta para a fila o que o servidor diz que ainda falta.
   async function conferir() {
     if (consultando || !listaCompleta || erroFatal || !duvidas.size || ritmo.sondando) return;
@@ -152,18 +139,12 @@ export async function entregar(opcoes) {
     consultando = true;
     try {
       const { ids, inicio } = await consultarPendentes();
-      let vencidas = 0, perdidas = 0;
       for (const [id, d] of [...duvidas]) {
         const pendente = ids === null || ids.has(String(id));
         if (d.desde > inicio) continue; // entrou depois da consulta
-        if (ids) aprender(d, pendente, inicio);
-        const limiteEspera = d.largada ? Math.min(d.apos, d.desde + esperaReenvio) : d.apos;
-        if (d.largada && inicio >= d.apos) { vencidas++; if (pendente) perdidas++; }
         if (!pendente) marcarEntregue(id);
-        else if (limiteEspera <= inicio) { duvidas.delete(id); fila.push(mensagens.get(id)); }
+        else if (d.apos <= inicio) { duvidas.delete(id); fila.push(mensagens.get(id)); }
       }
-      // Passou o tempo máximo e quase nada foi gravado: largar cancela o envio, dá para reenviar logo.
-      if (vencidas >= 5 && perdidas > vencidas * 0.8) esperaReenvio = Math.min(esperaReenvio, 300);
     } catch (e) { contar(erros, `pendentes: ${e.message}`); }
     ultimaConsulta = performance.now();
     consultando = false;
@@ -179,7 +160,7 @@ export async function entregar(opcoes) {
       enviando.delete(id);
       largadas++;
       anotarTempo('largada');
-      duvidas.set(id, { desde: agora, apos: e.inicio + ESPERA_SEGURA, largada: true });
+      duvidas.set(id, { desde: agora, apos: e.inicio + ESPERA_SEGURA });
       e.cancelar();
       if (ritmo.sondando) ritmo.anotarResposta(true, e.inicio);
     }
@@ -189,7 +170,7 @@ export async function entregar(opcoes) {
   const medidor = setInterval(() => {
     ritmo.recuperar();
     const p = percentis(latenciasOk.slice(-1000));
-    if (p) corteLenta = Math.min(tempoLimite, Math.max(600, 10 * p.p50));
+    if (p) corteLenta = Math.min(tempoLimite, Math.max(400, 10 * p.p50));
   }, 250);
   const prazo = setTimeout(() => falharTudo('prazo total esgotado'), prazoTotal);
 
@@ -269,7 +250,7 @@ export async function entregar(opcoes) {
     },
     latenciasMs: percentis(latencias), latenciasEntregasMs: percentis(latenciasOk),
     pingMs: arred(pingMs),
-    envios, reenvios, abandonadas: largadas, esperaReenvio, duplicadasNoServidor: statusServidor?.duplicadas ?? null,
+    envios, reenvios, abandonadas: largadas, duplicadasNoServidor: statusServidor?.duplicadas ?? null,
     consultasPendentes: consultas, quedas: ritmo.quedas, reaberturas: rede.reaberturas,
     respostasPorStatus: status, erros, enviosPorVm,
     configuracao: { conexoes, inicial, maximo, tempoLimite, maiorLimite: ritmo.maiorLimite, limiteFinal: ritmo.limite },

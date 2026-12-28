@@ -11,33 +11,25 @@ export class Ritmo {
     this.quedas = 0;
     this.ultimaReducao = 0;
     this.crescendo = true;
-    this.rodada = { ok: 0, inicio: 0 };
-    this.melhorRitmo = 0;
-    this.melhorLimite = this.limite;
-    this.semGanho = 0;
+    this.tempos = []; // tempos de resposta da rodada atual
+    this.menorTempo = Infinity;
+    this.menorMaximo = Math.max(minimo, Math.floor(maximo * 0.4));
     this.falhasRecentes = 0; // média móvel de 0 a 1
     this.entregas = 0; // desde a última recuperação
   }
 
-  iniciar() {
-    if (!this.rodada.inicio) this.rodada.inicio = performance.now();
-  }
-
-  // A cada rodada de entregas, dobra o limite se a velocidade aumentou.
-  anotarEntrega() {
-    const agora = performance.now();
+  // A cada rodada, dobra o limite se a API continua respondendo rápido.
+  // Resposta típica ficando mais lenta é sinal de que ela chegou ao limite.
+  anotarEntrega(ms) {
     this.entregas++;
-    if (++this.rodada.ok < this.limite) return;
-    const ritmo = this.rodada.ok / (agora - this.rodada.inicio);
-    this.rodada = { ok: 0, inicio: agora };
+    this.tempos.push(ms);
+    if (this.tempos.length < this.limite) return;
+    const tipico = this.tempos.sort((a, b) => a - b)[this.tempos.length >> 1];
+    this.tempos = [];
+    this.menorTempo = Math.min(this.menorTempo, tipico);
     if (!this.crescendo) return; // depois de frear, só sobe devagar
-    if (this.semGanho >= 2) return; // nível já escolhido
-    if (ritmo > this.melhorRitmo * 1.1) {
-      this.melhorRitmo = ritmo;
-      this.melhorLimite = this.limite;
-      this.semGanho = 0;
-      this.limite = Math.min(this.maximo, this.limite * 2);
-    } else if (++this.semGanho === 2) this.limite = this.melhorLimite; // sem ganho duas vezes: volta
+    if (tipico <= this.menorTempo * 1.5 + 10) this.limite = Math.min(this.maximo, this.limite * 2);
+    else if (tipico > this.menorTempo * 3 + 10) this.limite = Math.max(this.minimo, Math.floor(this.limite * 0.8));
     this.maiorLimite = Math.max(this.maiorLimite, this.limite);
   }
 
@@ -50,7 +42,7 @@ export class Ritmo {
     this.falhasRecentes = 0; // exige novos sinais antes de frear outra vez
     this.limite = Math.max(this.minimo, Math.floor(this.limite * 0.7));
     this.pausaAte = Math.max(this.pausaAte, agora + 50);
-    this.rodada = { ok: 0, inicio: agora };
+    this.tempos = [];
   }
 
   // Recebe o resultado de cada envio. Muitas falhas seguidas significam queda.
@@ -68,7 +60,7 @@ export class Ritmo {
   // Queda: para de enviar e testa com um envio por vez até a API responder.
   parar() {
     if (this.sondando) return;
-    this.maximo = Math.max(this.minimo, Math.min(this.maximo, Math.floor(this.limite * 0.9)));
+    this.maximo = Math.max(this.menorMaximo, Math.min(this.maximo, Math.floor(this.limite * 0.9)));
     this.reduzir();
     this.sondando = true;
     this.quedas++;
