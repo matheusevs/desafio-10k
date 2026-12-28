@@ -3,9 +3,8 @@
 set -e
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.nvm/versions/node/v24.23.0/bin:$PATH"
-export PM2_HOME="$HOME/.pm2-entrega" # separado do PM2 dos outros projetos
 case "$1" in
-  iniciar) pm2 startOrRestart vm/pm2.config.cjs --update-env ;;
+  iniciar) pm2 startOrRestart vm/pm2.config.cjs --update-env && pm2 save ;; # save: volta sozinho com a VM
   parar) pm2 kill ;;
   estado) pm2 list ;;
   falso) shift; exec node servidor-falso/index.js --host 0.0.0.0 --porta 5432 "$@" ;;
