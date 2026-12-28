@@ -13,21 +13,6 @@ Recebe 10.000 mensagens da API do desafio e devolve todas no menor tempo possív
 
 O projeto fica em `~/entrega-10k`. O Nginx usa `vm/nginx.conf`, na porta local 8080. Os repassadores usam a porta 3000 e só aceitam as duas VMs.
 
-## Comandos nas VMs
-
-| Objetivo | VM | Comando |
-|---|---|---|
-| Iniciar | 2 | `./vm/projeto.sh iniciar-vm2` |
-| Iniciar | 1 | `./vm/projeto.sh iniciar-vm1` |
-| Atualizar o código (depois, iniciar de novo) | 1 e 2 | `git pull` |
-| Ver o estado | 1 e 2 | `./vm/projeto.sh estado` |
-| Parar | 1 e 2 | `./vm/projeto.sh parar` |
-| Ligar o servidor falso | 2 | `./vm/projeto.sh falso --latencia 20 --variacao 10` |
-| Executar no servidor falso | 1 | `./vm/executar.sh teste` |
-| Execução oficial | 1 | `./vm/executar.sh oficial NOME` |
-
-Depois de reiniciar uma VM, é preciso iniciar o projeto de novo. Cada execução oficial cria uma participação pública e inicia o cronômetro. Os testes automáticos rodam com `npm test`.
-
 ## Opções
 
 | Opção | Padrão | Função |
@@ -51,7 +36,7 @@ Depois de reiniciar uma VM, é preciso iniciar o projeto de novo. Cada execuçã
 | Pasta | Conteúdo |
 |---|---|
 | `src` | Programa principal e repassador |
-| `vm` | Nginx, PM2 e comandos das VMs |
+| `vm` | Configurações do Nginx e do PM2 |
 | `servidor-falso` | API simulada, com atraso e falhas |
 | `testes` | Testes e comparação de configurações |
 | `resultados` | Medições de cada execução, sem o token |
