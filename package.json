@@ -7,6 +7,6 @@
   "scripts": {
     "entregar": "node src/index.js",
     "servidor-falso": "node servidor-falso/index.js",
-    "test": "node --test --test-concurrency=5 testes/*.test.js"
+    "test": "node --test --test-concurrency=8 testes/*.test.js"
   }
 }

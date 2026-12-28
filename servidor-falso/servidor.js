@@ -6,10 +6,14 @@ export function criarServidorFalso(op = {}) {
   const {
     total = 10_000, latencia = 0, variacao = 0, capacidade = Infinity,
     erro500 = 0, erro503 = 0, perdidas = 0, erroDepois = 0, limiteRps = 0,
-    fecharApos = 0, sobrecarga = Infinity, quedaMs = 300, gerarTexto = () => randomBytes(12).toString('hex'), key, cert,
+    fecharApos = 0, sobrecarga = Infinity, quedaMs = 300,
+    // Comportamento visto na execução oficial: parte das respostas demora de propósito,
+    // há um teto de requisições abertas e a API pode parar por um tempo.
+    lentas = 0, lentaMin = 1000, lentaMax = 8000, gravaAntes = 1, cancelaAborta = 0,
+    maxAbertas = Infinity, apagaoEm = 0, apagaoMs = 0, gerarTexto = () => randomBytes(12).toString('hex'), key, cert,
   } = op;
   const desafios = new Map();
-  let foraAte = 0, processando = 0, janela = 0, naJanela = 0;
+  let abertas = 0, foraAte = 0, processando = 0, janela = 0, naJanela = 0;
   const espera = [];
 
   const responder = (st, codigo, corpo, extra) => {
@@ -33,7 +37,19 @@ export function criarServidorFalso(op = {}) {
     }, latencia + Math.random() * variacao);
   };
 
+  function gravar(d, id) {
+    if (d.entregues.has(id)) { d.duplicadas++; return false; }
+    d.entregues.add(id);
+    if (d.entregues.size === total) d.fim = Date.now();
+    return true;
+  }
+
   function mensagem(st, d, corpo) {
+    abertas++;
+    st.on('close', () => { abertas--; });
+    if (abertas > maxAbertas) return responder(st, 502, { erro: 'error code: 502' });
+    const idade = Date.now() - d.inicio;
+    if (apagaoMs && idade >= apagaoEm && idade < apagaoEm + apagaoMs) return; // não responde
     if (limiteRps) {
       const s = Math.floor(Date.now() / 1000);
       if (s !== janela) { janela = s; naJanela = 0; }
@@ -51,6 +67,16 @@ export function criarServidorFalso(op = {}) {
       try { m = JSON.parse(corpo); } catch { d.invalidas++; return responder(st, 400, { erro: 'json inválido' }); }
       if (d.mensagens.get(m.id) !== m.texto || m.texto === undefined) { d.invalidas++; return responder(st, 422, { erro: 'mensagem inválida' }); }
       if (d.entregues.has(m.id)) { d.duplicadas++; return responder(st, 200, { id: m.id, duplicada: true, entregues: d.entregues.size }); }
+      if (Math.random() < lentas) {
+        if (gravaAntes) gravar(d, m.id);
+        return setTimeout(() => {
+          if (!gravaAntes) {
+            if (cancelaAborta && (st.closed || st.destroyed)) return;
+            if (!gravar(d, m.id)) return responder(st, 200, { id: m.id, duplicada: true });
+          }
+          responder(st, 201, { id: m.id, entregues: d.entregues.size });
+        }, lentaMin + Math.random() * (lentaMax - lentaMin));
+      }
       d.entregues.add(m.id);
       if (d.entregues.size === total) d.fim = Date.now();
       const y = Math.random();

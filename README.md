@@ -20,6 +20,8 @@ O projeto fica em `~/entrega-10k`. A configuração do Nginx é `vm/nginx.conf`,
 | 429 | Diminui o ritmo, respeita `Retry-After` e reenvia |
 | 502, 503, 504 ou tempo esgotado com frequência | Diminui o ritmo |
 | Tempo esgotado, queda ou outros erros | Consulta `/desafios/pendentes` e reenvia só o que falta |
+| Resposta muito mais lenta que o normal | Libera a vaga e confere depois se a mensagem chegou |
+| API parada | Para de enviar e testa com um envio por vez |
 | Fim da fila | Confere `/desafios/pendentes` e `/desafios/status` |
 
 ## Pastas
