@@ -1,0 +1,12 @@
+{
+  "name": "entrega-10k",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "entregar": "node src/index.js",
+    "servidor-falso": "node servidor-falso/index.js",
+    "test": "node --test --test-concurrency=5 testes/*.test.js"
+  }
+}
