@@ -16,7 +16,7 @@ Não usamos banco de dados. As mensagens ficam na memória durante a execução,
 
 Usamos duas VMs para dividir o trabalho. Se a VM 2 cair, a VM 1 continua sozinha. Se a VM 1 cair, a execução para, porque o programa principal e o Nginx estão nela.
 
-Colocamos o Nginx como balanceador. Ele manda cada mensagem para a VM com menos envios em andamento. Se não conseguir se conectar a uma VM em 1 segundo, tenta a outra. Depois de duas falhas, deixa de usar aquela VM por 5 segundos.
+Colocamos o Nginx como balanceador. Ele manda cada mensagem para a VM com menos envios em andamento. Se não conseguir se conectar a uma VM em 1 segundo, tenta a outra. Quando uma VM falha, ela fica 10 segundos sem receber mensagens.
 
 Usamos o PM2 com dois processos de envio em cada VM, quatro no total. Cada processo do Node usa praticamente uma CPU, então com dois aproveitamos melhor a máquina e ainda sobra CPU para o Nginx e o programa principal. Se um processo cair, o PM2 liga de novo.
 

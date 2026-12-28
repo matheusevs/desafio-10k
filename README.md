@@ -13,15 +13,6 @@ Recebe 10.000 mensagens da API do desafio e devolve todas no menor tempo possív
 
 O projeto fica em `~/entrega-10k`. O Nginx usa `vm/nginx.conf`, na porta local 8080. Os repassadores usam a porta 3000 e só aceitam as duas VMs.
 
-## Opções
-
-| Opção | Padrão | Função |
-|---|---|---|
-| `--conexoes` | 8 (4 nas VMs) | Conexões abertas antes do desafio |
-| `--inicial` | 20 | Envios simultâneos no começo |
-| `--maximo` | 760 (380 nas VMs) | Limite de envios simultâneos |
-| `--tempo-limite` | 10000 | Espera máxima por resposta, em ms |
-
 ## Tratamento de falhas
 
 | Situação | Ação |
