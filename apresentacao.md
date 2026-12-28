@@ -69,3 +69,49 @@ Quando os erros aumentavam, o programa diminuía o ritmo, testava com um envio p
 No mesmo ritmo, levaria cerca de 34 horas. É só um cálculo, não um teste.
 
 A versão atual não está preparada para esse volume. Seria preciso receber as mensagens em lotes, porque a lista inteira ocuparia memória demais, e gravar o progresso em disco, para continuar de onde parou em caso de queda. Colocar mais máquinas não resolveria sozinho, porque nesta execução o limite foi a API.
+
+## 28/12/2026 às 17:11
+
+Segunda execução oficial pelas duas VMs, depois de ajustar o controle de ritmo.
+
+### Qual arquitetura você desenvolveu?
+
+A mesma dos registros anteriores: o programa principal e o Nginx na VM 1, e dois processos de envio em cada VM. Desta vez, cada VM fez cerca de metade dos envios.
+
+### Quais decisões técnicas tomou e por quê?
+
+A infra não mudou. Mudamos a forma de enviar, com base no que vimos na execução das 17:00.
+
+O programa não fica mais preso em respostas lentas. A maioria das respostas chega em cerca de 30 milissegundos, mas uma parte demora vários segundos. Quando isso acontece, ele libera a vaga, segue com outra mensagem e depois consulta se aquela foi entregue.
+
+Diminuímos o máximo de 380 para 150 envios ao mesmo tempo, para não sobrecarregar a API.
+
+O programa também passou a perceber mais cedo quando a API para, e só acelera se as entregas estiverem funcionando.
+
+### Que problemas encontrou durante a execução?
+
+A API respondeu "Falha simulada" 1.729 vezes, e 3.514 respostas demoraram mais do que o normal.
+
+O controle de ritmo foi cauteloso demais. Ele parou de acelerar logo no começo, ficou em 40 envios ao mesmo tempo e depois caiu para 30, bem abaixo do máximo de 150. Com isso, a entrega foi mais lenta do que poderia ser.
+
+Tivemos 12 mensagens duplicadas, porque algumas foram reenviadas antes de a API terminar de registrar o primeiro envio.
+
+### Como resolveu esses problemas?
+
+As falhas foram reenviadas depois da consulta dos pendentes. As respostas lentas não travaram mais a execução, e desta vez a API não parou de responder.
+
+O ritmo cauteloso demais e as 12 duplicadas ainda precisam de ajuste.
+
+### Qual foi o tempo total de execução?
+
+77,140 segundos, medidos pela API. Foram entregues 10.000 de 10.000 mensagens, sem inválidas. Foi 37% mais rápido que a execução das 17:00.
+
+### Quantas mensagens por segundo sua aplicação entregou?
+
+129,63 mensagens por segundo, em média.
+
+### Como sua solução se comportaria com 10 milhões de mensagens?
+
+No mesmo ritmo, levaria cerca de 21 horas. É só um cálculo, não um teste.
+
+Continuam valendo as mudanças do registro anterior: receber as mensagens em lotes e gravar o progresso em disco. A consulta dos pendentes também teria que ser em partes, porque hoje a API devolve a lista inteira de uma vez.
