@@ -29,7 +29,7 @@ export async function entregar(opcoes) {
   const fila = [];
   const enviando = new Map();    // id -> { inicio, cancelar }
   const entregues = new Set();
-  const duvidas = new Map();     // id -> { desde, apos }; só reenvia se seguir pendente depois de `apos`
+  const duvidas = new Map();     // id -> { desde, apos, largada }; só reenvia se seguir pendente depois de `apos`
   const latencias = [], latenciasOk = [], linhaDoTempo = [];
   const status = {}, erros = {}, amostras = {}, enviosPorVm = {};
   let token = null, listaCompleta = false, total = null, erroFatal = null;
@@ -37,6 +37,9 @@ export async function entregar(opcoes) {
   const ritmo = new Ritmo({ inicial, minimo, maximo });
   let corteLenta = 3000;                // acima disso, a resposta é largada (ajustado durante a execução)
   let largadas = 0, ultimaResposta = 0;
+  let ultimoEnvio = 0, semRespostaDesde = 0; // para perceber quando a API parou
+  // Uma mensagem largada pode continuar ocupando a API. O teto só existe depois que ela reclama.
+  let teto = Infinity, abertasNaApi = 0, passoTeto = 0.01, ultimoTeto = 0;
   let primeiroEnvio = null, ultimaEntrega = null, filaVazia = null, concluir;
   const concluido = new Promise((r) => { concluir = r; });
 
@@ -68,6 +71,8 @@ export async function entregar(opcoes) {
     });
     const envio = { inicio: performance.now(), cancelar };
     enviando.set(m.id, envio);
+    if (ultimaResposta >= semRespostaDesde || envio.inicio - ultimoEnvio > 1000) semRespostaDesde = envio.inicio;
+    ultimoEnvio = envio.inicio;
     const soltar = () => { if (enviando.get(m.id) === envio) enviando.delete(m.id); };
     try {
       const r = await promessa;
@@ -80,6 +85,7 @@ export async function entregar(opcoes) {
       anotarTempo(r.status);
       // Conexão encerrada no meio do caminho não é sobrecarga da API.
       const conexaoCaiu = r.status === 504 && r.texto.includes('falha ao repassar');
+      if (r.status === 502 || r.status === 503) baixarTeto(envio);
       if (!conexaoCaiu) ritmo.anotarResposta([502, 503, 504].includes(r.status), envio.inicio);
       if (r.status >= 200 && r.status < 300) { latenciasOk.push(r.ms); marcarEntregue(m.id); ritmo.anotarEntrega(r.ms); }
       else if (entregues.has(m.id)) { /* já confirmada por outra via */ }
@@ -106,6 +112,21 @@ export async function entregar(opcoes) {
     bombear();
   }
 
+  const contarAbertas = () => {
+    let n = enviando.size;
+    const agora = performance.now();
+    for (const d of duvidas.values()) if (d.largada && d.apos > agora) n++;
+    return n;
+  };
+
+  // A API recusou por excesso: passa a ficar um pouco abaixo do que estava aberto.
+  function baixarTeto(envio) {
+    if (envio.inicio < ultimoTeto) return; // enviada antes do último ajuste
+    ultimoTeto = performance.now();
+    passoTeto = Math.max(0.001, passoTeto / 2);
+    teto = Math.max(60, Math.floor(Math.min(teto, contarAbertas()) * 0.95));
+  }
+
   const sondas = () => {
     let n = 0;
     for (const e of enviando.values()) if (e.inicio >= ritmo.ultimaReducao) n++;
@@ -120,8 +141,9 @@ export async function entregar(opcoes) {
       despertador ??= setTimeout(() => { despertador = null; bombear(); }, pausa + 1);
       return;
     }
-    const haVaga = () => (ritmo.sondando ? sondas() < 1 : enviando.size < ritmo.limite) && rede.temVaga();
-    while (fila.length && haVaga()) enviar(fila.shift());
+    if (teto < Infinity) abertasNaApi = contarAbertas();
+    const haVaga = () => (ritmo.sondando ? sondas() < 1 : enviando.size < ritmo.limite && abertasNaApi < teto) && rede.temVaga();
+    while (fila.length && haVaga()) { enviar(fila.shift()); abertasNaApi++; }
     if (listaCompleta && !fila.length) filaVazia ??= performance.now();
   }
   rede.aoLiberar = bombear;
@@ -137,9 +159,11 @@ export async function entregar(opcoes) {
 
   // Resolve as dúvidas: só volta para a fila o que o servidor diz que ainda falta.
   async function conferir() {
-    if (consultando || !listaCompleta || erroFatal || !duvidas.size || ritmo.sondando) return;
+    if (consultando || !listaCompleta || erroFatal || !duvidas.size) return;
+    // Com a API parada, quem descobre a volta é um envio de teste. Sem nada na fila, só a consulta resolve.
+    if (ritmo.sondando && fila.length) return;
     // No meio da execução consulta pouco, porque a resposta é grande.
-    if (performance.now() - ultimaConsulta < (fila.length > ritmo.limite ? 1000 : 150)) return;
+    if (performance.now() - ultimaConsulta < (fila.length > ritmo.limite || ritmo.sondando ? 1000 : 150)) return;
     consultando = true;
     try {
       const { ids, inicio } = await consultarPendentes();
@@ -158,13 +182,13 @@ export async function entregar(opcoes) {
   // Larga as respostas muito lentas e percebe quando a API parou de responder.
   function vigiar() {
     const agora = performance.now();
-    if (enviando.size && ultimaResposta && agora - ultimaResposta > 1500) ritmo.parar();
+    if (enviando.size && ultimaResposta && ultimaResposta < semRespostaDesde && agora - semRespostaDesde > 1500) ritmo.parar();
     for (const [id, e] of [...enviando]) {
       if (agora - e.inicio < corteLenta) continue;
       enviando.delete(id);
       largadas++;
       anotarTempo('largada');
-      duvidas.set(id, { desde: agora, apos: e.inicio + ESPERA_SEGURA });
+      duvidas.set(id, { desde: agora, apos: e.inicio + ESPERA_SEGURA, largada: true });
       e.cancelar();
       if (ritmo.sondando) ritmo.anotarResposta(true, e.inicio);
     }
@@ -173,6 +197,8 @@ export async function entregar(opcoes) {
   const vigia = setInterval(() => { vigiar(); conferir(); }, 25);
   const medidor = setInterval(() => {
     ritmo.recuperar();
+    // Sem novas recusas, o teto sobe cada vez mais rápido; a cada recusa, mais devagar.
+    if (!ritmo.sondando) { teto *= 1 + passoTeto; passoTeto = Math.min(0.05, passoTeto * 1.1); }
     const p = percentis(latenciasOk.slice(-1000));
     if (p) corteLenta = Math.min(tempoLimite, Math.max(400, 10 * p.p50));
   }, 250);
@@ -255,7 +281,7 @@ export async function entregar(opcoes) {
     latenciasMs: percentis(latencias), latenciasEntregasMs: percentis(latenciasOk),
     pingMs: arred(pingMs),
     envios, reenvios, abandonadas: largadas, duplicadasNoServidor: statusServidor?.duplicadas ?? null,
-    consultasPendentes: consultas, quedas: ritmo.quedas, reaberturas: rede.reaberturas,
+    consultasPendentes: consultas, quedas: ritmo.quedas, teto: teto < Infinity ? Math.floor(teto) : null, reaberturas: rede.reaberturas,
     respostasPorStatus: status, erros, enviosPorVm,
     configuracao: { conexoes, inicial, maximo, tempoLimite, maiorLimite: ritmo.maiorLimite, limiteFinal: ritmo.limite },
     amostras, statusServidor, linhaDoTempo: linhaDoTempo.filter(Boolean),

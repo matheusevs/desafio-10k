@@ -10,6 +10,7 @@ export function criarServidorFalso(op = {}) {
     // Comportamento visto na execução oficial: parte das respostas demora de propósito,
     // há um teto de requisições abertas e a API pode parar por um tempo.
     lentas = 0, lentaMin = 1000, lentaMax = 8000, gravaAntes = 1, cancelaAborta = 0,
+    seguraLargadas = 0, // 1: a mensagem lenta ocupa a API mesmo depois de largada (pior caso)
     maxAbertas = Infinity, apagaoEm = 0, apagaoMs = 0, gerarTexto = () => randomBytes(12).toString('hex'), key, cert,
   } = op;
   const desafios = new Map();
@@ -46,7 +47,8 @@ export function criarServidorFalso(op = {}) {
 
   function mensagem(st, d, corpo) {
     abertas++;
-    st.on('close', () => { abertas--; });
+    let segurando = false;
+    st.on('close', () => { if (!segurando) abertas--; });
     if (abertas > maxAbertas) return responder(st, 502, { erro: 'error code: 502' });
     const idade = Date.now() - d.inicio;
     if (apagaoMs && idade >= apagaoEm && idade < apagaoEm + apagaoMs) return; // não responde
@@ -69,7 +71,9 @@ export function criarServidorFalso(op = {}) {
       if (d.entregues.has(m.id)) { d.duplicadas++; return responder(st, 200, { id: m.id, duplicada: true, entregues: d.entregues.size }); }
       if (Math.random() < lentas) {
         if (gravaAntes) gravar(d, m.id);
+        segurando = Boolean(seguraLargadas);
         return setTimeout(() => {
+          if (segurando) { segurando = false; if (st.closed || st.destroyed) abertas--; }
           if (!gravaAntes) {
             if (cancelaAborta && (st.closed || st.destroyed)) return;
             if (!gravar(d, m.id)) return responder(st, 200, { id: m.id, duplicada: true });

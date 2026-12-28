@@ -9,7 +9,7 @@ export function cenario(nome, op) {
     const s = criarServidorFalso(op);
     const porta = await s.ouvir();
     try {
-      const r = await entregar({ base: `http://127.0.0.1:${porta}`, nome: 'teste', ip: '127.0.0.1', tempoLimite: 3000, log: () => {} });
+      const r = await entregar({ base: `http://127.0.0.1:${porta}`, nome: 'teste', ip: '127.0.0.1', tempoLimite: 3000, prazoTotal: 50_000, log: () => {} });
       const [d] = s.desafios.values();
       const f = s.resumo(d);
       assert.equal(s.desafios.size, 1);
