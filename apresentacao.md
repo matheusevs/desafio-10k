@@ -1,61 +1,31 @@
 # Apresentação: desafio das 10.000 mensagens
 
-| Pergunta | Situação |
-|---|---|
-| 1. Arquitetura | Respondida |
-| 2. Decisões técnicas | Respondida |
-| 3. Problemas encontrados | Parcial, completar após a execução oficial |
-| 4. Como foram resolvidos | Parcial, completar após a execução oficial |
-| 5. Tempo total | Aguardando a execução oficial |
-| 6. Mensagens por segundo | Aguardando a execução oficial |
-| 7. 10 milhões de mensagens | Respondida, falta o cálculo com o tempo oficial |
+## 28/12/2026 às 16:33
 
-## 1. Qual arquitetura você desenvolveu?
+### Qual arquitetura você desenvolveu?
 
-`Programa principal (VM 1) → Nginx (VM 1) → repassadores (VM 1 e VM 2) → API do desafio`
+Usamos duas máquinas virtuais com Ubuntu 24.04, cada uma com 4 CPUs e 4 GB de memória.
 
-| Parte | Função |
-|---|---|
-| Programa principal | Cria o desafio, controla o ritmo e confere os pendentes |
-| Nginx | Divide os envios entre as duas VMs |
-| Repassadores (2 por VM, com PM2) | Enviam para a API por conexões já abertas |
+A VM 1 (192.168.0.99) comanda a execução. Nela ficam o programa principal, o Nginx e dois processos de envio. A VM 2 (192.168.0.170) ajuda no envio, com mais dois processos iguais.
 
-## 2. Quais decisões técnicas tomou e por quê?
+O programa principal cria o desafio e recebe as 10.000 mensagens. Cada mensagem passa pelo Nginx, que escolhe um processo de envio em uma das duas VMs. Esse processo entrega a mensagem para a API do desafio e devolve a resposta pelo mesmo caminho. No fim, o programa principal consulta as mensagens pendentes e reenvia somente o que faltar.
 
-| Decisão | Motivo |
-|---|---|
-| Node.js | Lida bem com muitas requisições ao mesmo tempo |
-| Nginx com duas VMs | Divide o trabalho e continua se a VM 2 cair |
-| Conexões abertas antes do início | Esse tempo fica fora do cronômetro |
-| Enviar enquanto a lista chega | Não espera o download terminar |
-| Ritmo automático | Acelera enquanto há ganho e freia com sinais de sobrecarga |
-| Consultar os pendentes antes de reenviar | Evita duplicadas quando a resposta se perde |
-| Sem banco de dados | A API já guarda o progresso, e gravar acrescentaria tempo |
+Não usamos banco de dados. As mensagens ficam na memória durante a execução, e a própria API informa o que ainda está pendente.
 
-## 3 e 4. Que problemas encontrou e como resolveu?
+### Quais decisões técnicas tomou e por quê?
 
-| Problema | Solução |
-|---|---|
-| Excesso de envios gerou erros 502 na primeira tentativa, ainda no Windows | Começar com menos envios, parar na queda e retomar aos poucos |
-| Respostas perdidas podiam gerar duplicadas | Consultar os pendentes e reenviar só o que falta |
-| Erros isolados freavam demais o envio | Frear só quando os erros são frequentes |
-| A criação falhava se a conexão estivesse reabrindo | Esperar a conexão voltar |
+Usamos duas VMs para dividir o trabalho. Se a VM 2 cair, a VM 1 continua sozinha. Se a VM 1 cair, a execução para, porque o programa principal e o Nginx estão nela.
 
-## 5. Qual foi o tempo total de execução?
+Colocamos o Nginx como balanceador. Ele manda cada mensagem para a VM com menos envios em andamento. Se não conseguir se conectar a uma VM em 1 segundo, tenta a outra. Depois de duas falhas, deixa de usar aquela VM por 5 segundos.
 
-Aguardando a execução oficial pelas VMs.
+Usamos o PM2 com dois processos de envio em cada VM, quatro no total. Cada processo do Node usa praticamente uma CPU, então com dois aproveitamos melhor a máquina e ainda sobra CPU para o Nginx e o programa principal. Se um processo cair, o PM2 liga de novo.
 
-## 6. Quantas mensagens por segundo sua aplicação entregou?
+O código foi feito pensando nessa estrutura. Por isso ele tem duas partes: o programa principal, que controla tudo e roda só na VM 1, e o processo de envio, que é igual nas duas VMs. Assim, dá para ter mais processos sem duas partes enviarem a mesma mensagem por conta própria.
 
-Aguardando a execução oficial pelas VMs.
+Mantemos as conexões abertas o tempo todo, tanto entre o Nginx e os processos quanto entre os processos e a API. Cada processo mantém duas conexões com a API, e cada conexão leva vários envios ao mesmo tempo. Com isso, não perdemos tempo abrindo conexão depois que o cronômetro começa.
 
-## 7. Como sua solução se comportaria com 10 milhões de mensagens?
+Deixamos o ritmo automático. O programa começa com 20 envios ao mesmo tempo e pode chegar a 380. Ele acelera enquanto isso traz ganho e diminui quando a API mostra sinais de sobrecarga.
 
-A versão atual não está preparada para esse volume. O que mudaria:
+Quando uma resposta se perde, o programa consulta as mensagens pendentes antes de reenviar. Fazemos isso para evitar mensagens duplicadas.
 
-| Mudança | Motivo |
-|---|---|
-| Receber as mensagens em lotes | A lista inteira ocuparia memória demais |
-| Gravar o progresso em disco ou em uma fila | Continuar de onde parou após uma queda |
-| Consultar os pendentes em páginas | Uma resposta única ficaria grande demais |
-| Usar mais processos e máquinas | Só ajuda enquanto a API aguentar mais envios |
+Na segurança, o Nginx só atende dentro da própria VM 1, e os processos de envio só aceitam pedidos das duas VMs.
